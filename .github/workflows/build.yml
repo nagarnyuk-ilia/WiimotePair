@@ -1,0 +1,32 @@
+name: Build DMG
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: dolphin-emu/WiimotePair
+          ref: d777c04a54239f5e0bf07a405e04314b43c9c29c
+      - name: Allow Wii Balance Board (RVL-WBC-01)
+        run: |
+          perl -pi -e 's/if \(!(\[device\.name containsString:@"Nintendo RVL-)CNT-01"\]\)/if (!$1CNT-01"] && !$1WBC-01"])/' WiimotePair/ViewController.m
+          grep -n 'RVL-WBC-01' WiimotePair/ViewController.m
+      - name: Build
+        run: |
+          xcodebuild -project WiimotePair.xcodeproj -target WiimotePair -configuration Release SYMROOT="$RUNNER_TEMP/build" OBJROOT="$RUNNER_TEMP/obj" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+          codesign --verify --deep --strict "$RUNNER_TEMP/build/Release/WiimotePair.app"
+      - name: Pack DMG
+        run: |
+          mkdir "$RUNNER_TEMP/dmg"
+          ditto "$RUNNER_TEMP/build/Release/WiimotePair.app" "$RUNNER_TEMP/dmg/WiimotePair.app"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -volname WiimotePair -srcfolder "$RUNNER_TEMP/dmg" -format UDZO WiimotePair-BalanceBoard.dmg
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" WiimotePair-BalanceBoard.dmg --repo "${{ github.repository }}" --title "WiimotePair + Balance Board" --notes "WiimotePair 1.0 (dolphin-emu, GPL-2.0-or-later) with RVL-WBC-01 support."
